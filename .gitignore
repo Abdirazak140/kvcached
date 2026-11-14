@@ -1,0 +1,7 @@
+.vscode/
+main
+kvcached
+*.o
+*.d
+tests/unit
+__pycache__/

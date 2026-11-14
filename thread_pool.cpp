@@ -1,23 +1,82 @@
-#include <thread>
-#include <vector>
+#include "thread_pool.h"
+
+#include <utility>
 
 
-class ThreadPool{
-private:
-    std::vector<std::thread> workers {};
-
-public:
-    ThreadPool(void *worker_handler, const unsigned int cores = std::thread::hardware_concurrency()){
-        
-        for (auto i {0}; i < cores; ++i){
-            std::thread t (worker_handler);
-            workers.push_back(std::move(t));
-        }
+ThreadPool::ThreadPool(unsigned int cores){
+    if (cores == 0){
+        cores = 1;
     }
 
-    ~ThreadPool(){
-        for (std::thread& t : workers){
-            t.join();
+    try{
+        for (unsigned int i {0}; i < cores; ++i){
+            workers.emplace_back(&ThreadPool::worker_handler, this);
         }
     }
-};
+    catch (...){
+        {
+            std::lock_guard<std::mutex> lock {mtx};
+            stopping = true;
+        }
+
+        ready.notify_all();
+
+        for (auto& worker : workers){
+            worker.join();
+        }
+
+        throw;
+    }
+}
+
+
+ThreadPool::~ThreadPool(){
+    {
+        std::lock_guard<std::mutex> lock {mtx};
+        stopping = true;
+    }
+
+    ready.notify_all();
+
+    for (auto& worker : workers){
+        worker.join();
+    }
+}
+
+
+bool ThreadPool::submit(std::function<void()> task){
+    {
+        std::lock_guard<std::mutex> lock {mtx};
+
+        if (stopping || tasks.size() >= 1024 || !task){
+            return false;
+        }
+
+        tasks.push(std::move(task));
+    }
+
+    ready.notify_one();
+
+    return true;
+}
+
+
+void ThreadPool::worker_handler(){
+    while (true){
+        std::function<void()> task;
+
+        {
+            std::unique_lock<std::mutex> lock {mtx};
+            ready.wait(lock, [this]{ return stopping || !tasks.empty(); });
+
+            if (tasks.empty()){
+                return;
+            }
+
+            task = std::move(tasks.front());
+            tasks.pop();
+        }
+
+        task();
+    }
+}

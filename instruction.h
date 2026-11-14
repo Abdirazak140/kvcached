@@ -3,6 +3,7 @@
 
 #include <unordered_map>
 #include <string>
+#include <string_view>
 
 
 enum class Opcodes{
@@ -21,7 +22,10 @@ struct Command{
     Opcodes opcode;
     std::string key;
     std::string value;
-    int socket;
+    int socket { -1 };
 };
+
+bool parse_and_validate_query(std::string_view query, Command *command);
+std::string_view trim(std::string_view str);
 
 #endif

@@ -1,78 +1,59 @@
-#include <string>
-#include <iostream>
-#include <instruction.h>
+#include "instruction.h"
 
 
 bool parse_and_validate_query(std::string_view query, Command *command){
+    if (command == nullptr || query.find('\0') != std::string_view::npos){
+        return false;
+    }
+
     query = trim(query);
 
-    auto opcode_pos = query.find_first_of(" ");
-    std::string_view opcode = query.substr(0, opcode_pos);
-    
-    auto it = opcode_mapper.find(opcode);
+    if (query.find_first_of("\r\n") != std::string_view::npos){
+        return false;
+    }
 
-    if (it == opcode_mapper.end()){
-        std::cout << "Invalid command: " << opcode << "\n";
+    auto opcode_pos = query.find_first_of(" \t");
+    auto it = opcode_mapper.find(query.substr(0, opcode_pos));
+
+    if (it == opcode_mapper.end() || opcode_pos == std::string_view::npos){
+        return false;
+    }
+
+    query = trim(query.substr(opcode_pos + 1));
+
+    if (query.empty()){
+        return false;
+    }
+
+    auto key_pos = query.find_first_of(" \t");
+    std::string_view key = query.substr(0, key_pos);
+    std::string_view value {};
+
+    if (key_pos != std::string_view::npos){
+        value = trim(query.substr(key_pos + 1));
+    }
+
+    if ((it->second == Opcodes::SET && value.empty()) ||
+        (it->second != Opcodes::SET && !value.empty())){
         return false;
     }
 
     command->opcode = it->second;
-
-    query = trim(query.substr(opcode_pos + 1, query.length() - (opcode_pos + 1)));
-
-    if (query.length() == 0){
-        std::cout << "Key not provided" << "\n";
-        return false;
-    }
-
-    auto key_pos = query.find_first_of(" ");
-
-    if (key_pos == std::string_view::npos){
-        command->key = query.substr(0, query.length() - 1);
-        return true;
-    }
-
-    command->key = query.substr(0, key_pos);
-    query = trim(query.substr(key_pos + 1, query.length() - (key_pos + 1)));
-
-    if (query.length() == 0){
-        if (command->opcode == Opcodes::SET){
-            std::cout << "Value not provided" << "\n";
-            return false;
-        }
-        return true;
-    }
-
-    command->value = query;
+    command->key = key;
+    command->value = value;
 
     return true;
 }
 
 
 std::string_view trim(std::string_view str){
-    if (str.length() == 0){
-        return str;
+    auto first = str.find_first_not_of(" \t\r\n");
+
+    if (first == std::string_view::npos){
+        return {};
     }
 
-    while (str.length() > 0){
-        char c = str.front();
+    auto last = str.find_last_not_of(" \t\r\n");
 
-        if (c != ' '){
-            break;
-        }
-
-        str = str.substr(1, str.length() - 1);
-    }
-
-    while (str.length() > 0){
-        char c = str.back();
-
-        if (c != ' '){
-            break;
-        }
-
-        str = str.substr(0, str.length() - 1);
-    }
-
-    return str;
+    return str.substr(first, last - first + 1);
 }
